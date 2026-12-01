@@ -1,0 +1,64 @@
+name: Monitor de Sessões Azuis (ABC Paulista)
+
+on:
+  schedule:
+    # 11h07 no horário de Brasília (UTC-3 = 14h07 UTC) para reduzir fila do GitHub
+    - cron: "7 14 * * *"
+  workflow_dispatch:
+    inputs:
+      filter_terms:
+        description: "Termos de filtro separados por vírgula (ex.: vip ou macro xe para POC)"
+        required: false
+        default: "azul,inclusiv,adaptad,tea,autis,sensorial"
+      days_ahead:
+        description: "Janela em dias à frente (D+0 até D+N)"
+        required: false
+        default: "10"
+      partnership:
+        description: "Parâmetro partnership no path (home ou ingresso.com)"
+        required: false
+        default: "home"
+      flag_unknown_types:
+        description: "Sinalizar sessionTypes incomuns (true/false)"
+        required: false
+        default: "true"
+      deep_scan_titles:
+        description: "Inspecionar títulos de filmes mesmo em salas Normal (true/false)"
+        required: false
+        default: "false"
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Executar testes unitários
+        run: python -m unittest discover -s tests -v
+
+      - name: Executar Monitor de Sessões Azuis
+        env:
+          FILTER_TERMS: ${{ github.event.inputs.filter_terms || 'azul,inclusiv,adaptad,tea,autis,sensorial' }}
+          DAYS_AHEAD: ${{ github.event.inputs.days_ahead || '10' }}
+          PARTNERSHIP: ${{ github.event.inputs.partnership || 'home' }}
+          NOTIFY_ALWAYS: "true"
+          FLAG_UNKNOWN_TYPES: ${{ github.event.inputs.flag_unknown_types || 'true' }}
+          DEEP_SCAN_TITLES: ${{ github.event.inputs.deep_scan_titles || 'false' }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
+        run: python -m src.main

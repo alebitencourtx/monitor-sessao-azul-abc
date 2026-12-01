@@ -1,0 +1,115 @@
+name: Deploy GitHub Pages + Monitor Diário (11h07 BRT)
+
+on:
+  push:
+    branches: ["main"]
+  schedule:
+    # 11h07 BRT (UTC-3 = 14h07 UTC)
+    - cron: "7 14 * * *"
+  workflow_dispatch:
+    inputs:
+      filter_terms:
+        description: "Termos de filtro separados por vírgula (ex.: vip ou macro xe para POC)"
+        required: false
+        default: "azul,inclusiv,adaptad,tea,autis,sensorial"
+      days_ahead:
+        description: "Janela em dias à frente (D+0 até D+N)"
+        required: false
+        default: "10"
+      partnership:
+        description: "Parâmetro partnership no path (home ou ingresso.com)"
+        required: false
+        default: "home"
+      flag_unknown_types:
+        description: "Sinalizar sessionTypes incomuns (true/false)"
+        required: false
+        default: "true"
+      deep_scan_titles:
+        description: "Inspecionar títulos de filmes mesmo em salas Normal (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências Node
+        run: npm install --no-audit --no-fund
+
+      - name: Instalar dependências Python
+        run: pip install -r python-monitor/requirements.txt
+
+      - name: Executar testes unitários (TypeScript + Python)
+        run: |
+          npx tsx --test src/lib/monitorEngine.test.ts
+          PYTHONPATH=python-monitor python -m unittest discover -s python-monitor/tests -v
+
+      - name: Executar varredura ao vivo e gerar snapshot para GitHub Pages
+        env:
+          FILTER_TERMS: ${{ github.event.inputs.filter_terms || 'azul,inclusiv,adaptad,tea,autis,sensorial' }}
+          DAYS_AHEAD: ${{ github.event.inputs.days_ahead || '10' }}
+          PARTNERSHIP: ${{ github.event.inputs.partnership || 'home' }}
+          FLAG_UNKNOWN_TYPES: ${{ github.event.inputs.flag_unknown_types || 'true' }}
+          DEEP_SCAN_TITLES: ${{ github.event.inputs.deep_scan_titles || 'false' }}
+        run: npx tsx scripts/generate-static-data.ts
+
+      - name: Executar monitor Python (notificação SMTP opcional)
+        env:
+          FILTER_TERMS: ${{ github.event.inputs.filter_terms || 'azul,inclusiv,adaptad,tea,autis,sensorial' }}
+          DAYS_AHEAD: ${{ github.event.inputs.days_ahead || '10' }}
+          PARTNERSHIP: ${{ github.event.inputs.partnership || 'home' }}
+          NOTIFY_ALWAYS: "true"
+          FLAG_UNKNOWN_TYPES: ${{ github.event.inputs.flag_unknown_types || 'true' }}
+          DEEP_SCAN_TITLES: ${{ github.event.inputs.deep_scan_titles || 'false' }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
+        run: PYTHONPATH=python-monitor python -m src.main
+
+      - name: Build Vite para GitHub Pages
+        run: npm run build
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Enviar artefato do Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "./dist"
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-and-monitor
+    steps:
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

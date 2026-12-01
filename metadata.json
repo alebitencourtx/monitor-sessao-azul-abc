@@ -1,0 +1,6 @@
+{
+  "name": "Monitor de Sessões Azuis — ABC Paulista",
+  "description": "Monitoramento automatizado em 2 etapas da API do Ingresso.com para sessões adaptadas (TEA/Autismo) nos 7 cinemas de Santo André e São Bernardo do Campo, com geração de código Python e GitHub Actions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

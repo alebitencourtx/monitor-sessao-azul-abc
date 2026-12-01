@@ -1,0 +1,212 @@
+{
+  "executedAtIso": "2026-12-01T04:21:16.178Z",
+  "executedAtBrt": "01/12/2026, 01:21:16 BRT",
+  "windowStart": "2026-12-01",
+  "windowEnd": "2026-12-11",
+  "config": {
+    "filterTerms": [
+      "azul",
+      "inclusiv",
+      "adaptad",
+      "tea",
+      "autis",
+      "sensorial"
+    ],
+    "daysAhead": 10,
+    "partnership": "home",
+    "flagUnknownTypes": true,
+    "deepScanTitles": false,
+    "notifyAlways": true,
+    "sourceMode": "live"
+  },
+  "theaters": [
+    {
+      "theater": {
+        "city": "Santo André (SP)",
+        "cityId": 45,
+        "name": "Cinemark Atrium",
+        "theaterId": 1173,
+        "chain": "Cinemark"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 11,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "Cinematerna",
+        "Dublado",
+        "Legendado",
+        "Nacional",
+        "Normal",
+        "XD"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 730
+    },
+    {
+      "theater": {
+        "city": "Santo André (SP)",
+        "cityId": 45,
+        "name": "Cinemark Grand Plaza Shopping",
+        "theaterId": 350,
+        "chain": "Cinemark"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 11,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "3D",
+        "Dublado",
+        "Nacional",
+        "Normal"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 887
+    },
+    {
+      "theater": {
+        "city": "Santo André (SP)",
+        "cityId": 45,
+        "name": "Playarte Multiplex ABC",
+        "theaterId": 599,
+        "chain": "PlayArte"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 9,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "Dublado",
+        "Legendado",
+        "Nacional",
+        "Normal"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 751
+    },
+    {
+      "theater": {
+        "city": "São Bernardo do Campo (SP)",
+        "cityId": 43,
+        "name": "Cinemark Extra Anchieta",
+        "theaterId": 347,
+        "chain": "Cinemark"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 11,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "3D",
+        "Dublado",
+        "Nacional",
+        "Normal"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 592
+    },
+    {
+      "theater": {
+        "city": "São Bernardo do Campo (SP)",
+        "cityId": 43,
+        "name": "Cinemark Golden Square",
+        "theaterId": 1159,
+        "chain": "Cinemark"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 11,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "3D",
+        "Dublado",
+        "Legendado",
+        "Nacional",
+        "Normal",
+        "XD"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 651
+    },
+    {
+      "theater": {
+        "city": "São Bernardo do Campo (SP)",
+        "cityId": 43,
+        "name": "Cinépolis São Bernardo do Campo",
+        "theaterId": 1103,
+        "chain": "Cinépolis"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 6,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "3D",
+        "Dublado",
+        "Macro XE",
+        "Nacional",
+        "Normal"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 676
+    },
+    {
+      "theater": {
+        "city": "São Bernardo do Campo (SP)",
+        "cityId": 43,
+        "name": "UCI Metrópole",
+        "theaterId": 1581,
+        "chain": "UCI"
+      },
+      "status": "ok",
+      "httpStatus": 200,
+      "errorMessage": null,
+      "isWafBlocked": false,
+      "datesCheckedCount": 9,
+      "flaggedDatesCount": 0,
+      "stage2CallsCount": 0,
+      "seenSessionTypes": [
+        "Dublado",
+        "Legendado",
+        "Nacional",
+        "Normal",
+        "Vip",
+        "XPLUS"
+      ],
+      "unknownSessionTypes": [],
+      "matchedSessions": [],
+      "latencyMs": 616
+    }
+  ],
+  "totalMatchedSessions": 0,
+  "totalErrors": 0,
+  "totalStage1Calls": 7,
+  "totalStage2Calls": 0,
+  "emailSubject": "[Sessao Azul ABC] 0 sessoes no periodo 01/12–11/12",
+  "emailBody": "MONITOR DE SESSOES AZUIS — Nenhuma sessao compativel encontrada\nExecucao: 01/12/2026, 01:21:16 BRT\nPeriodo: 01/12/2026 a 11/12/2026 (D+0 a D+10)\nFiltro: azul, inclusiv, adaptad, tea, autis, sensorial | Partnership: home\nCinemas verificados: 7/7 OK\n\nRESUMO DOS SESSIONTYPES VISTOS POR UNIDADE:\n- Cinemark Atrium (Santo André (SP)): Cinematerna, Dublado, Legendado, Nacional, Normal, XD\n- Cinemark Grand Plaza Shopping (Santo André (SP)): 3D, Dublado, Nacional, Normal\n- Playarte Multiplex ABC (Santo André (SP)): Dublado, Legendado, Nacional, Normal\n- Cinemark Extra Anchieta (São Bernardo do Campo (SP)): 3D, Dublado, Nacional, Normal\n- Cinemark Golden Square (São Bernardo do Campo (SP)): 3D, Dublado, Legendado, Nacional, Normal, XD\n- Cinépolis São Bernardo do Campo (São Bernardo do Campo (SP)): 3D, Dublado, Macro XE, Nacional, Normal\n- UCI Metrópole (São Bernardo do Campo (SP)): Dublado, Legendado, Nacional, Normal, Vip, XPLUS"
+}
