@@ -505,3 +505,133 @@ export function formatEmailReport(
     emailBody,
   };
 }
+
+export interface TheaterLiveSnapshot {
+  theaterId: number;
+  status: 'ok' | 'error';
+  httpStatus: number | null;
+  errorMessage: string | null;
+  isWafBlocked: boolean;
+  latencyMs: number;
+  dates: IngressoDateEntry[];
+  daysByDate: Record<string, IngressoGroupByDayPayload>;
+}
+
+export interface LiveScheduleSnapshot {
+  capturedAtIso: string;
+  capturedAtBrt: string;
+  windowStart: string;
+  windowEnd: string;
+  theaters: TheaterLiveSnapshot[];
+}
+
+function applyPartnershipToUrl(rawUrl: string | undefined, partnership: Partnership): string | undefined {
+  if (!rawUrl) return rawUrl;
+  try {
+    const u = new URL(rawUrl);
+    u.searchParams.set('partnership', partnership);
+    return u.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function runScanFromLiveSnapshot(
+  snapshot: LiveScheduleSnapshot,
+  theatersCatalog: readonly TheaterConfig[],
+  config: ScanConfig
+): ScanReport {
+  // Compute end date within snapshot's window using requested daysAhead
+  const [y, m, d] = snapshot.windowStart.split('-').map(Number);
+  const endDt = new Date(Date.UTC(y, m - 1, d + clampDaysAhead(config.daysAhead)));
+  const windowEnd = `${endDt.getUTCFullYear()}-${String(endDt.getUTCMonth() + 1).padStart(2, '0')}-${String(endDt.getUTCDate()).padStart(2, '0')}`;
+
+  const snapByTheater = new Map(snapshot.theaters.map((t) => [t.theaterId, t]));
+
+  const theaters: TheaterScanResult[] = theatersCatalog.map((theater) => {
+    const entry = snapByTheater.get(theater.theaterId);
+    if (!entry || entry.status === 'error') {
+      return {
+        theater,
+        status: 'error',
+        httpStatus: entry?.httpStatus ?? null,
+        errorMessage: entry?.errorMessage ?? 'Unidade ausente no snapshot',
+        isWafBlocked: entry?.isWafBlocked ?? false,
+        datesCheckedCount: 0,
+        flaggedDatesCount: 0,
+        stage2CallsCount: 0,
+        seenSessionTypes: [],
+        unknownSessionTypes: [],
+        matchedSessions: [],
+        latencyMs: entry?.latencyMs ?? 0,
+      };
+    }
+
+    const triage = triageTheaterDates(entry.dates, {
+      startDate: snapshot.windowStart,
+      endDate: windowEnd,
+      normalizedTerms: config.filterTerms,
+      flagUnknownTypes: config.flagUnknownTypes,
+      deepScanTitles: config.deepScanTitles,
+    });
+
+    const matchedSessions: MatchedSession[] = [];
+    for (const dateEntry of triage.flaggedDates) {
+      const dayPayload = entry.daysByDate[dateEntry.date];
+      if (!dayPayload) continue;
+      const dayMatches = extractMatchingSessions(theater, dayPayload, {
+        normalizedTerms: config.filterTerms,
+        flagUnknownTypes: config.flagUnknownTypes,
+        deepScanTitles: config.deepScanTitles,
+      }).map((session) => ({
+        ...session,
+        siteURL: sanitizeCheckoutUrl(applyPartnershipToUrl(session.siteURL ?? undefined, config.partnership)),
+      }));
+      matchedSessions.push(...dayMatches);
+    }
+
+    matchedSessions.sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return a.time.localeCompare(b.time);
+    });
+
+    return {
+      theater,
+      status: 'ok',
+      httpStatus: 200,
+      errorMessage: null,
+      isWafBlocked: false,
+      datesCheckedCount: triage.datesInWindow.length,
+      flaggedDatesCount: triage.flaggedDates.length,
+      stage2CallsCount: triage.flaggedDates.length,
+      seenSessionTypes: triage.seenSessionTypes,
+      unknownSessionTypes: triage.unknownSessionTypes,
+      matchedSessions,
+      latencyMs: entry.latencyMs,
+    };
+  });
+
+  const formatted = formatEmailReport(
+    {
+      executedAtBrt: snapshot.capturedAtBrt,
+      windowStart: snapshot.windowStart,
+      windowEnd,
+      config,
+    },
+    theaters
+  );
+
+  return {
+    executedAtIso: snapshot.capturedAtIso,
+    executedAtBrt: snapshot.capturedAtBrt,
+    windowStart: snapshot.windowStart,
+    windowEnd,
+    config,
+    theaters,
+    totalMatchedSessions: theaters.reduce((acc, t) => acc + t.matchedSessions.length, 0),
+    totalErrors: theaters.filter((t) => t.status === 'error').length,
+    totalStage1Calls: theatersCatalog.length,
+    totalStage2Calls: theaters.reduce((acc, t) => acc + t.stage2CallsCount, 0),
+    ...formatted,
+  };
+}

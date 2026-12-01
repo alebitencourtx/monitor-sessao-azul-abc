@@ -12,7 +12,9 @@ import {
   extractMatchingSessions,
   formatEmailReport,
   getSaoPauloDateWindow,
+  LiveScheduleSnapshot,
   parseFilterTerms,
+  runScanFromLiveSnapshot,
   ScanConfig,
   ScanReport,
   TheaterScanResult,
@@ -46,6 +48,10 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const staticHostRef = useRef<boolean>(
+    typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')
+  );
+  const liveSnapshotCacheRef = useRef<LiveScheduleSnapshot | null>(null);
 
   const runScan = useCallback(
     async (override?: Partial<ScanFormState>) => {
@@ -63,128 +69,138 @@ export default function App() {
       setRequestError(null);
 
       try {
-        const res = await fetch('/api/scan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            filterTerms: target.filterTerms,
-            daysAhead: target.daysAhead,
-            partnership: target.partnership,
-            flagUnknownTypes: target.flagUnknownTypes,
-            deepScanTitles: target.deepScanTitles,
-            notifyAlways: target.notifyAlways,
-            sourceMode: target.sourceMode,
-          }),
-        });
+        if (!staticHostRef.current) {
+          const res = await fetch('/api/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              filterTerms: target.filterTerms,
+              daysAhead: target.daysAhead,
+              partnership: target.partnership,
+              flagUnknownTypes: target.flagUnknownTypes,
+              deepScanTitles: target.deepScanTitles,
+              notifyAlways: target.notifyAlways,
+              sourceMode: target.sourceMode,
+            }),
+          });
 
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          const payload = (await res.json()) as ScanReport;
-          setReport(payload);
-          return;
-        }
-
-        // Static GitHub Pages fallback (no Express backend available)
-        if (res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
-          if (target.sourceMode === 'live') {
-            const snapRes = await fetch('./data/latest-scan.json', { signal: controller.signal });
-            if (snapRes.ok) {
-              const snap = (await snapRes.json()) as ScanReport;
-              setReport(snap);
-              return;
-            }
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            const payload = (await res.json()) as ScanReport;
+            setReport(payload);
+            return;
           }
 
-          // Run deterministic validated payload scan locally in browser
-          const localMode = target.sourceMode === 'live' ? 'fixture' : target.sourceMode;
-          const config: ScanConfig = {
-            filterTerms: parseFilterTerms(target.filterTerms),
-            daysAhead: clampDaysAhead(target.daysAhead),
-            partnership: validatePartnership(target.partnership),
-            flagUnknownTypes: target.flagUnknownTypes,
-            deepScanTitles: target.deepScanTitles,
-            notifyAlways: target.notifyAlways,
-            sourceMode: localMode,
-          };
-          const now = new Date();
-          const { startDate, endDate, dates, executedAtBrt } = getSaoPauloDateWindow(
-            config.daysAhead,
-            now
-          );
-          const theaters: TheaterScanResult[] = THEATERS.map((theater) => {
-            const datesResp = getFixtureDatesForTheater(theater, dates, localMode);
-            if (datesResp.httpStatus !== 200 || !datesResp.data) {
-              return {
-                theater,
-                status: 'error',
-                httpStatus: datesResp.httpStatus,
-                errorMessage: datesResp.errorMessage || `HTTP ${datesResp.httpStatus}`,
-                isWafBlocked: datesResp.httpStatus === 403 || datesResp.httpStatus === 429,
-                datesCheckedCount: 0,
-                flaggedDatesCount: 0,
-                stage2CallsCount: 0,
-                seenSessionTypes: [],
-                unknownSessionTypes: [],
-                matchedSessions: [],
-                latencyMs: 12,
-              };
-            }
-            const triage = triageTheaterDates(datesResp.data, {
-              startDate,
-              endDate,
-              normalizedTerms: config.filterTerms,
-              flagUnknownTypes: config.flagUnknownTypes,
-              deepScanTitles: config.deepScanTitles,
+          if (res.status !== 404 && res.status !== 405 && contentType.includes('application/json')) {
+            const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+            throw new Error(errPayload.error || `Erro HTTP ${res.status}`);
+          }
+
+          staticHostRef.current = true;
+        }
+
+        // Static GitHub Pages mode: dynamically filter over real cached Ingresso.com schedule or validated fixtures
+        const config: ScanConfig = {
+          filterTerms: parseFilterTerms(target.filterTerms),
+          daysAhead: clampDaysAhead(target.daysAhead),
+          partnership: validatePartnership(target.partnership),
+          flagUnknownTypes: target.flagUnknownTypes,
+          deepScanTitles: target.deepScanTitles,
+          notifyAlways: target.notifyAlways,
+          sourceMode: target.sourceMode,
+        };
+
+        if (target.sourceMode === 'live') {
+          let snapshot = liveSnapshotCacheRef.current;
+          if (!snapshot) {
+            const snapRes = await fetch('./data/live-schedule.json', {
+              signal: controller.signal,
             });
-            const matchedSessions = triage.flaggedDates.flatMap((entry) =>
-              extractMatchingSessions(
-                theater,
-                getFixtureDayPayload(theater, entry.date, config.partnership, dates, localMode),
-                {
-                  normalizedTerms: config.filterTerms,
-                  flagUnknownTypes: config.flagUnknownTypes,
-                  deepScanTitles: config.deepScanTitles,
-                }
-              )
-            );
-            return {
-              theater,
-              status: 'ok',
-              httpStatus: 200,
-              errorMessage: null,
-              isWafBlocked: false,
-              datesCheckedCount: triage.datesInWindow.length,
-              flaggedDatesCount: triage.flaggedDates.length,
-              stage2CallsCount: triage.flaggedDates.length,
-              seenSessionTypes: triage.seenSessionTypes,
-              unknownSessionTypes: triage.unknownSessionTypes,
-              matchedSessions,
-              latencyMs: 15,
-            };
-          });
-          const formatted = formatEmailReport(
-            { executedAtBrt, windowStart: startDate, windowEnd: endDate, config },
-            theaters
-          );
-          setReport({
-            executedAtIso: now.toISOString(),
-            executedAtBrt,
-            windowStart: startDate,
-            windowEnd: endDate,
-            config,
-            theaters,
-            totalMatchedSessions: theaters.reduce((acc, t) => acc + t.matchedSessions.length, 0),
-            totalErrors: theaters.filter((t) => t.status === 'error').length,
-            totalStage1Calls: THEATERS.length,
-            totalStage2Calls: theaters.reduce((acc, t) => acc + t.stage2CallsCount, 0),
-            ...formatted,
-          });
+            if (!snapRes.ok) {
+              throw new Error('Não foi possível carregar o snapshot ao vivo do GitHub Pages.');
+            }
+            snapshot = (await snapRes.json()) as LiveScheduleSnapshot;
+            liveSnapshotCacheRef.current = snapshot;
+          }
+          setReport(runScanFromLiveSnapshot(snapshot, THEATERS, config));
           return;
         }
 
-        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errPayload.error || `Erro HTTP ${res.status}`);
+        // Deterministic validated payload scan locally in browser
+        const now = new Date();
+        const { startDate, endDate, dates, executedAtBrt } = getSaoPauloDateWindow(
+          config.daysAhead,
+          now
+        );
+        const theaters: TheaterScanResult[] = THEATERS.map((theater) => {
+          const datesResp = getFixtureDatesForTheater(theater, dates, config.sourceMode);
+          if (datesResp.httpStatus !== 200 || !datesResp.data) {
+            return {
+              theater,
+              status: 'error',
+              httpStatus: datesResp.httpStatus,
+              errorMessage: datesResp.errorMessage || `HTTP ${datesResp.httpStatus}`,
+              isWafBlocked: datesResp.httpStatus === 403 || datesResp.httpStatus === 429,
+              datesCheckedCount: 0,
+              flaggedDatesCount: 0,
+              stage2CallsCount: 0,
+              seenSessionTypes: [],
+              unknownSessionTypes: [],
+              matchedSessions: [],
+              latencyMs: 12,
+            };
+          }
+          const triage = triageTheaterDates(datesResp.data, {
+            startDate,
+            endDate,
+            normalizedTerms: config.filterTerms,
+            flagUnknownTypes: config.flagUnknownTypes,
+            deepScanTitles: config.deepScanTitles,
+          });
+          const matchedSessions = triage.flaggedDates.flatMap((entry) =>
+            extractMatchingSessions(
+              theater,
+              getFixtureDayPayload(theater, entry.date, config.partnership, dates, config.sourceMode),
+              {
+                normalizedTerms: config.filterTerms,
+                flagUnknownTypes: config.flagUnknownTypes,
+                deepScanTitles: config.deepScanTitles,
+              }
+            )
+          );
+          return {
+            theater,
+            status: 'ok',
+            httpStatus: 200,
+            errorMessage: null,
+            isWafBlocked: false,
+            datesCheckedCount: triage.datesInWindow.length,
+            flaggedDatesCount: triage.flaggedDates.length,
+            stage2CallsCount: triage.flaggedDates.length,
+            seenSessionTypes: triage.seenSessionTypes,
+            unknownSessionTypes: triage.unknownSessionTypes,
+            matchedSessions,
+            latencyMs: 15,
+          };
+        });
+        const formatted = formatEmailReport(
+          { executedAtBrt, windowStart: startDate, windowEnd: endDate, config },
+          theaters
+        );
+        setReport({
+          executedAtIso: now.toISOString(),
+          executedAtBrt,
+          windowStart: startDate,
+          windowEnd: endDate,
+          config,
+          theaters,
+          totalMatchedSessions: theaters.reduce((acc, t) => acc + t.matchedSessions.length, 0),
+          totalErrors: theaters.filter((t) => t.status === 'error').length,
+          totalStage1Calls: THEATERS.length,
+          totalStage2Calls: theaters.reduce((acc, t) => acc + t.stage2CallsCount, 0),
+          ...formatted,
+        });
       } catch (err: unknown) {
         if (err instanceof Error && err.name === 'AbortError') return;
         setRequestError(

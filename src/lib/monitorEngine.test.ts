@@ -7,10 +7,13 @@ import {
   formatEmailReport,
   getSaoPauloDateWindow,
   isUnknownSessionType,
+  LiveScheduleSnapshot,
   matchesFilterTerms,
   normalizeText,
   parseFilterTerms,
+  runScanFromLiveSnapshot,
   sanitizeCheckoutUrl,
+  TheaterLiveSnapshot,
   triageTheaterDates,
 } from './monitorEngine';
 
@@ -201,4 +204,64 @@ test('formatEmailReport reports empty state with seenSessionTypes and WAF errors
   assert.match(result.emailBody, /Normal, Vip, XPLUS/);
   assert.match(result.emailBody, /HTTP 403/);
   assert.match(result.emailBody, /WAF\/Cloudflare/);
+});
+
+test('runScanFromLiveSnapshot dynamically filters VIP vs Azul on static GitHub Pages snapshot', () => {
+  const snapshot: LiveScheduleSnapshot = {
+    capturedAtIso: '2026-12-01T04:00:00Z',
+    capturedAtBrt: '01/12/2026, 01:00:00 BRT',
+    windowStart: '2026-12-01',
+    windowEnd: '2026-12-11',
+    theaters: THEATERS.map((t): TheaterLiveSnapshot =>
+      t.theaterId === 1581
+        ? {
+            theaterId: t.theaterId,
+            status: 'ok',
+            httpStatus: 200,
+            errorMessage: null,
+            isWafBlocked: false,
+            latencyMs: 85,
+            dates: [SPEC_UCI_DATES_SAMPLE],
+            daysByDate: { '2026-12-01': SPEC_UCI_GROUPBY_SAMPLE },
+          }
+        : {
+            theaterId: t.theaterId,
+            status: 'ok',
+            httpStatus: 200,
+            errorMessage: null,
+            isWafBlocked: false,
+            latencyMs: 50,
+            dates: [],
+            daysByDate: {},
+          }
+    ),
+  };
+
+  const vipReport = runScanFromLiveSnapshot(snapshot, THEATERS, {
+    filterTerms: parseFilterTerms('vip'),
+    daysAhead: 10,
+    partnership: 'home',
+    flagUnknownTypes: false,
+    deepScanTitles: false,
+    notifyAlways: true,
+    sourceMode: 'live',
+  });
+  assert.equal(vipReport.totalMatchedSessions, 1);
+  assert.equal(vipReport.theaters.find((t) => t.theater.theaterId === 1581)?.matchedSessions[0].price, 47.88);
+  assert.ok(
+    vipReport.theaters
+      .find((t) => t.theater.theaterId === 1581)
+      ?.matchedSessions[0].siteURL?.includes('partnership=home')
+  );
+
+  const azulReport = runScanFromLiveSnapshot(snapshot, THEATERS, {
+    filterTerms: parseFilterTerms(DEFAULT_FILTER_TERMS),
+    daysAhead: 10,
+    partnership: 'home',
+    flagUnknownTypes: true,
+    deepScanTitles: false,
+    notifyAlways: true,
+    sourceMode: 'live',
+  });
+  assert.equal(azulReport.totalMatchedSessions, 0);
 });

@@ -19,9 +19,11 @@ export function PythonRepoView() {
     let active = true;
     const loadFiles = async () => {
       try {
-        let res = await fetch('/api/python-files');
+        const isStaticPages =
+          typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
+        let res = await fetch(isStaticPages ? './data/python-files.json' : '/api/python-files');
         const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.includes('application/json')) {
+        if (!isStaticPages && (!res.ok || !contentType.includes('application/json'))) {
           res = await fetch('./data/python-files.json');
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
