@@ -13,6 +13,7 @@ import {
   parseFilterTerms,
   runScanFromLiveSnapshot,
   sanitizeCheckoutUrl,
+  summarizeDistinctSessionTypes,
   TheaterLiveSnapshot,
   triageTheaterDates,
 } from './monitorEngine';
@@ -264,4 +265,46 @@ test('runScanFromLiveSnapshot dynamically filters VIP vs Azul on static GitHub P
     sourceMode: 'live',
   });
   assert.equal(azulReport.totalMatchedSessions, 0);
+});
+
+test('summarizeDistinctSessionTypes deduplicates types across theaters and prioritizes unknown types', () => {
+  const summary = summarizeDistinctSessionTypes([
+    {
+      theater: THEATERS[6], // UCI Metrópole
+      status: 'ok',
+      httpStatus: 200,
+      errorMessage: null,
+      isWafBlocked: false,
+      datesCheckedCount: 5,
+      flaggedDatesCount: 0,
+      stage2CallsCount: 0,
+      seenSessionTypes: ['Normal', 'Vip', 'XPLUS'],
+      unknownSessionTypes: [],
+      matchedSessions: [],
+      latencyMs: 80,
+    },
+    {
+      theater: THEATERS[5], // Cinépolis SBC
+      status: 'ok',
+      httpStatus: 200,
+      errorMessage: null,
+      isWafBlocked: false,
+      datesCheckedCount: 5,
+      flaggedDatesCount: 1,
+      stage2CallsCount: 1,
+      seenSessionTypes: ['normal', 'Macro XE', 'Sessão Azul'],
+      unknownSessionTypes: ['Sessão Azul'],
+      matchedSessions: [],
+      latencyMs: 90,
+    },
+  ]);
+
+  assert.equal(summary.length, 5);
+  // Unknown type comes first
+  assert.equal(summary[0].normalized, 'sessao azul');
+  assert.equal(summary[0].isUnknown, true);
+  assert.equal(summary[0].theaterCount, 1);
+  // Deduplicated "Normal" / "normal" counts both theaters
+  const normal = summary.find((s) => s.normalized === 'normal');
+  assert.equal(normal?.theaterCount, 2);
 });

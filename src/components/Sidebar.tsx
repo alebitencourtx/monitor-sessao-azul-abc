@@ -1,11 +1,12 @@
-import { Bell, Building2, Code2, Radar, X } from 'lucide-react';
+import { Bell, Building2, Code2, ListFilter, Radar, X } from 'lucide-react';
 
-export type NavSection = 'monitor' | 'catalog' | 'report' | 'python';
+export type NavSection = 'monitor' | 'types' | 'catalog' | 'report' | 'python';
 
 interface SidebarProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   matchedCount: number | null;
+  distinctTypesCount: number | null;
   errorCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -22,6 +23,7 @@ export function Sidebar({
   activeSection,
   onSelectSection,
   matchedCount,
+  distinctTypesCount,
   errorCount,
   mobileOpen,
   onCloseMobile,
@@ -32,6 +34,12 @@ export function Sidebar({
       label: 'Monitoramento',
       icon: Radar,
       meta: matchedCount !== null ? String(matchedCount) : undefined,
+    },
+    {
+      id: 'types',
+      label: 'Tipos de Sessão',
+      icon: ListFilter,
+      meta: distinctTypesCount !== null ? String(distinctTypesCount) : undefined,
     },
     {
       id: 'catalog',

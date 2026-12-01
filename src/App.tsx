@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, Play } from 'lucide-react';
 import { CatalogView } from './components/CatalogView';
 import { MonitorView, ScanFormState } from './components/MonitorView';
 import { PythonRepoView } from './components/PythonRepoView';
 import { ReportView } from './components/ReportView';
+import { SessionTypesView } from './components/SessionTypesView';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { DEFAULT_FILTER_TERMS, THEATERS } from './lib/catalog';
 import { getFixtureDatesForTheater, getFixtureDayPayload } from './lib/fixtures';
@@ -17,6 +18,7 @@ import {
   runScanFromLiveSnapshot,
   ScanConfig,
   ScanReport,
+  summarizeDistinctSessionTypes,
   TheaterScanResult,
   triageTheaterDates,
   validatePartnership,
@@ -24,6 +26,7 @@ import {
 
 const SECTION_LABELS: Record<NavSection, string> = {
   monitor: 'Monitoramento',
+  types: 'Tipos de Sessão (DISTINCT)',
   catalog: 'Catálogo de Cinemas',
   report: 'Relatório & Alertas',
   python: 'Python & GitHub Actions',
@@ -233,12 +236,33 @@ export default function App() {
     };
   }, []);
 
+  const distinctTypesCount = useMemo(
+    () => (report ? summarizeDistinctSessionTypes(report.theaters).length : null),
+    [report]
+  );
+
+  const handleApplyFilterTerms = useCallback(
+    (termsCsv: string) => {
+      const next: ScanFormState = {
+        ...form,
+        presetId: 'custom',
+        filterTerms: termsCsv,
+        flagUnknownTypes: false,
+      };
+      setForm(next);
+      setActiveSection('monitor');
+      void runScan(next);
+    },
+    [form, runScan]
+  );
+
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         matchedCount={report ? report.totalMatchedSessions : null}
+        distinctTypesCount={distinctTypesCount}
         errorCount={report ? report.totalErrors : 0}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -298,6 +322,10 @@ export default function App() {
               requestError={requestError}
               onOpenReportTab={() => setActiveSection('report')}
             />
+          )}
+
+          {activeSection === 'types' && (
+            <SessionTypesView report={report} onApplyFilterTerms={handleApplyFilterTerms} />
           )}
 
           {activeSection === 'catalog' && <CatalogView report={report} />}

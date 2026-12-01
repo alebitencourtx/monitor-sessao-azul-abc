@@ -635,3 +635,77 @@ export function runScanFromLiveSnapshot(
     ...formatted,
   };
 }
+
+export interface DistinctSessionTypeSummary {
+  label: string;
+  normalized: string;
+  isUnknown: boolean;
+  theaterCount: number;
+  theaters: {
+    theaterId: number;
+    name: string;
+    city: TheaterConfig['city'];
+    cityId: number;
+    chain: TheaterConfig['chain'];
+  }[];
+}
+
+export function summarizeDistinctSessionTypes(
+  theaters: readonly TheaterScanResult[]
+): DistinctSessionTypeSummary[] {
+  const map = new Map<
+    string,
+    {
+      label: string;
+      normalized: string;
+      isUnknown: boolean;
+      theaterMap: Map<number, DistinctSessionTypeSummary['theaters'][number]>;
+    }
+  >();
+
+  for (const item of theaters) {
+    if (item.status !== 'ok') continue;
+    for (const rawType of item.seenSessionTypes) {
+      const cleaned = rawType.trim();
+      const norm = normalizeText(cleaned);
+      if (!norm) continue;
+
+      let entry = map.get(norm);
+      if (!entry) {
+        entry = {
+          label: cleaned,
+          normalized: norm,
+          isUnknown: isUnknownSessionType(cleaned),
+          theaterMap: new Map(),
+        };
+        map.set(norm, entry);
+      }
+
+      if (!entry.theaterMap.has(item.theater.theaterId)) {
+        entry.theaterMap.set(item.theater.theaterId, {
+          theaterId: item.theater.theaterId,
+          name: item.theater.name,
+          city: item.theater.city,
+          cityId: item.theater.cityId,
+          chain: item.theater.chain,
+        });
+      }
+    }
+  }
+
+  return Array.from(map.values())
+    .map((entry) => ({
+      label: entry.label,
+      normalized: entry.normalized,
+      isUnknown: entry.isUnknown,
+      theaterCount: entry.theaterMap.size,
+      theaters: Array.from(entry.theaterMap.values()).sort((a, b) =>
+        a.name.localeCompare(b.name, 'pt-BR')
+      ),
+    }))
+    .sort((a, b) => {
+      if (a.isUnknown !== b.isUnknown) return a.isUnknown ? -1 : 1;
+      if (a.theaterCount !== b.theaterCount) return b.theaterCount - a.theaterCount;
+      return a.label.localeCompare(b.label, 'pt-BR');
+    });
+}
