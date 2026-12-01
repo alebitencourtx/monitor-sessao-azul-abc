@@ -45,7 +45,7 @@ export function ReportView({ report }: ReportViewProps) {
         <div className="px-5 py-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
-              Relatório Diário por E-mail (SMTP)
+              Relatório por E-mail (SMTP)
             </h1>
             <p className="text-xs text-slate-600">
               Política <code className="font-mono text-slate-800">NOTIFY_ALWAYS=true</code> ·
@@ -103,9 +103,9 @@ export function ReportView({ report }: ReportViewProps) {
 
         <div className="px-5 py-4 border-t border-slate-200 bg-white">
           <p className="text-xs text-slate-600">
-            Para disparo automático diário às 11h07 BRT via GitHub Actions, configure os Secrets{' '}
-            <code className="font-mono text-slate-800">SMTP_HOST</code>,{' '}
-            <code className="font-mono text-slate-800">SMTP_PORT</code>,{' '}
+            Para disparo automático a cada 6h (05h07, 11h07, 17h07 e 23h07 BRT) via GitHub Actions,
+            configure os Secrets <code className="font-mono text-slate-800">SMTP_HOST</code>,{' '}
+            <code className="font-mono text-slate-800">SMTP_PORT</code> (587 STARTTLS ou 465 SSL),{' '}
             <code className="font-mono text-slate-800">SMTP_USER</code>,{' '}
             <code className="font-mono text-slate-800">SMTP_PASSWORD</code>,{' '}
             <code className="font-mono text-slate-800">SMTP_FROM</code> e{' '}

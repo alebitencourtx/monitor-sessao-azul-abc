@@ -119,8 +119,8 @@ export function Sidebar({
 
       <div className="px-6 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
         <p className="font-medium text-slate-700">Rotina GitHub Actions</p>
-        <p className="font-mono tabular-nums text-slate-500">11:07 BRT · D+0 a D+10</p>
-        <p className="text-slate-500">Santo André · São Bernardo</p>
+        <p className="font-mono tabular-nums text-slate-500">A cada 6h · D+0 a D+10</p>
+        <p className="text-slate-500">05:07 · 11:07 · 17:07 · 23:07 BRT</p>
       </div>
     </div>
   );

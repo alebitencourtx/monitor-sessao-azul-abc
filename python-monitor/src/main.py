@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from .config import STANDARD_SESSION_TYPES, THEATERS, Settings, Theater, load_settings
@@ -57,6 +59,16 @@ def is_unknown_session_type(label: str) -> bool:
     if not norm:
         return False
     return norm not in STANDARD_SESSION_TYPES
+
+
+def sanitize_checkout_url(raw_url: Any) -> str:
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return ""
+    candidate = raw_url.strip()
+    parsed = urlparse(candidate)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return candidate
 
 
 def matches_filter_terms(text: str, normalized_terms: Sequence[str]) -> List[str]:
@@ -183,7 +195,13 @@ def extract_matching_sessions(
                 seen_ids.add(dedupe_id)
 
                 raw_price = session.get("price")
-                price = float(raw_price) if isinstance(raw_price, (int, float)) else None
+                price = (
+                    float(raw_price)
+                    if isinstance(raw_price, (int, float))
+                    and not isinstance(raw_price, bool)
+                    and math.isfinite(raw_price)
+                    else None
+                )
 
                 matches.append(
                     MatchedSession(
@@ -196,7 +214,7 @@ def extract_matching_sessions(
                         session_types=session_types,
                         room=str(session.get("room") or "Sala não informada"),
                         price=price,
-                        site_url=str(session.get("siteURL") or ""),
+                        site_url=sanitize_checkout_url(session.get("siteURL")),
                         matched_terms=all_terms,
                         unknown_types=unknown_hits,
                         match_source=source,
@@ -215,7 +233,10 @@ def format_report(
     reports: Sequence[TheaterReport],
 ) -> Tuple[str, str]:
     """Formata assunto e corpo do relatório para envio via e-mail SMTP."""
-    all_matches = [s for r in reports for s in r.matched_sessions]
+    all_matches = sorted(
+        (s for r in reports for s in r.matched_sessions),
+        key=lambda s: (s.date, s.time, s.theater.name),
+    )
     ok_reports = [r for r in reports if r.ok]
     failed_reports = [r for r in reports if not r.ok]
 
@@ -239,9 +260,15 @@ def format_report(
         for s in all_matches:
             price_str = f"R$ {s.price:.2f}".replace(".", ",") if s.price is not None else "N/D"
             day_label = f"{s.date_formatted} ({s.day_of_week})" if s.day_of_week else s.date_formatted
+            if s.match_source == "unknownType":
+                reason = f"Tipo incomum: {', '.join(s.unknown_types)}"
+            elif s.match_source == "movieTitle":
+                reason = f"Titulo: {', '.join(s.matched_terms)}"
+            else:
+                reason = f"Filtro: {', '.join(s.matched_terms)}"
             lines.append(f"- {day_label} {s.time} | {s.movie_title}")
             lines.append(f"  {s.theater.name} ({s.theater.city}) | {s.room} | {price_str}")
-            lines.append(f"  Tipo: {', '.join(s.session_types)}")
+            lines.append(f"  Tipo: {', '.join(s.session_types)} [{reason}]")
             if s.site_url:
                 lines.append(f"  Compra: {s.site_url}")
         lines.append("")
@@ -263,11 +290,18 @@ def format_report(
             )
 
     body = "\n".join(lines).strip()
-    subject = (
-        f"[Sessao Azul ABC] {len(all_matches)} sessao(oes) encontrada(s)"
-        if all_matches
-        else f"[Sessao Azul ABC] 0 sessoes ({start_date.strftime('%d/%m')} a {end_date.strftime('%d/%m')})"
-    )
+    if all_matches:
+        subject = (
+            f"[Sessao Azul ABC] {len(all_matches)} sessao(oes) encontrada(s) "
+            f"({start_date.strftime('%d/%m')}–{end_date.strftime('%d/%m')})"
+        )
+    elif failed_reports:
+        subject = f"[Sessao Azul ABC] 0 sessoes ({len(failed_reports)} cinema(s) com erro HTTP)"
+    else:
+        subject = (
+            f"[Sessao Azul ABC] 0 sessoes "
+            f"({start_date.strftime('%d/%m')} a {end_date.strftime('%d/%m')})"
+        )
     return subject, body
 
 
@@ -303,21 +337,39 @@ def run_monitor() -> int:
             report.seen_session_types = seen_types
             report.unknown_session_types = unknown_types
 
-            for entry in flagged_dates:
-                iso_date = str(entry.get("date"))
-                day_payload = client.get_sessions_grouped_by_type(
-                    theater.city_id, theater.theater_id, iso_date
-                )
-                matches = extract_matching_sessions(
-                    theater,
-                    day_payload,
-                    normalized_terms=normalized_terms,
-                    flag_unknown_types=settings.flag_unknown_types,
-                    deep_scan_titles=settings.deep_scan_titles,
-                )
-                report.matched_sessions.extend(matches)
+            failed_dates: List[str] = []
+            first_stage2_err: Optional[IngressoAPIError] = None
 
-            report.http_status = 200
+            for entry in flagged_dates:
+                iso_date = str(entry.get("date") or "")
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", iso_date):
+                    continue
+                try:
+                    day_payload = client.get_sessions_grouped_by_type(
+                        theater.city_id, theater.theater_id, iso_date
+                    )
+                    matches = extract_matching_sessions(
+                        theater,
+                        day_payload,
+                        normalized_terms=normalized_terms,
+                        flag_unknown_types=settings.flag_unknown_types,
+                        deep_scan_titles=settings.deep_scan_titles,
+                    )
+                    report.matched_sessions.extend(matches)
+                except IngressoAPIError as exc:
+                    failed_dates.append(iso_date)
+                    if first_stage2_err is None:
+                        first_stage2_err = exc
+
+            if first_stage2_err is not None:
+                report.ok = False
+                report.http_status = first_stage2_err.status_code
+                report.is_waf_blocked = first_stage2_err.is_waf_blocked
+                report.error_message = (
+                    f"Falha parcial na Etapa 2 ({', '.join(failed_dates)}): {first_stage2_err}"
+                )
+            else:
+                report.http_status = 200
         except IngressoAPIError as exc:
             report.ok = False
             report.http_status = exc.status_code

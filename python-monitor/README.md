@@ -1,6 +1,6 @@
 # Monitor de Sessões Azuis — ABC Paulista (Python + GitHub Actions)
 
-Serviço automatizado em 2 etapas que consulta a API de conteúdo do Ingresso.com diariamente às **11h07 BRT** (`cron: "7 14 * * *"`) para os **7 cinemas confirmados** de Santo André (SP) e São Bernardo do Campo (SP).
+Serviço automatizado em 2 etapas que consulta a API de conteúdo do Ingresso.com **a cada 6 horas** — às **05h07, 11h07, 17h07 e 23h07 BRT** (`cron: "7 2,8,14,20 * * *"`) — para os **7 cinemas confirmados** de Santo André (SP) e São Bernardo do Campo (SP).
 
 ## Execução Local
 

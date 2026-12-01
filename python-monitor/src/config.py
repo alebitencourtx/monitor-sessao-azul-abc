@@ -33,9 +33,11 @@ DEFAULT_FILTER_TERMS = "azul,inclusiv,adaptad,tea,autis,sensorial"
 STANDARD_SESSION_TYPES = frozenset(
     {
         "normal",
+        "2d",
         "dublado",
         "legendado",
         "nacional",
+        "original",
         "3d",
         "xd",
         "xplus",
@@ -47,7 +49,11 @@ STANDARD_SESSION_TYPES = frozenset(
         "4dx",
         "laser",
         "atmos",
+        "dolby atmos",
         "prime",
+        "bradesco prime",
+        "screenx",
+        "infinity vision",
     }
 )
 

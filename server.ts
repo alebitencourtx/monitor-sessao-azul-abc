@@ -20,6 +20,7 @@ import {
   triageTheaterDates,
   validatePartnership,
 } from './src/lib/monitorEngine';
+import { PYTHON_FILE_MANIFEST } from './src/lib/pythonManifest';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,55 +45,6 @@ const VALID_SOURCE_MODES = new Set<SourceMode>([
   'fixture_empty',
   'fixture_waf',
 ]);
-
-interface PythonFileManifestItem {
-  relativePath: string;
-  language: 'python' | 'yaml' | 'text' | 'markdown';
-  description: string;
-}
-
-const PYTHON_FILE_MANIFEST: readonly PythonFileManifestItem[] = [
-  {
-    relativePath: 'src/config.py',
-    language: 'python',
-    description: 'Catálogo confirmado dos 7 cinemas (Santo André e SBC), termos padrão e leitura de variáveis de ambiente.',
-  },
-  {
-    relativePath: 'src/ingresso_api.py',
-    language: 'python',
-    description: 'Cliente HTTP com requests.Session, User-Agent de navegador, retry exponencial e pausa entre chamadas.',
-  },
-  {
-    relativePath: 'src/main.py',
-    language: 'python',
-    description: 'Orquestrador em 2 etapas, janela America/Sao_Paulo, isolamento de falhas por unidade e formatação de relatório.',
-  },
-  {
-    relativePath: 'src/notifier.py',
-    language: 'python',
-    description: 'Envio de relatório diário via e-mail SMTP com STARTTLS.',
-  },
-  {
-    relativePath: 'tests/test_filter.py',
-    language: 'python',
-    description: 'Testes unitários validando normalização, fuso horário BRT, filtro VIP e payloads reais da seção 5.',
-  },
-  {
-    relativePath: '.github/workflows/monitor.yml',
-    language: 'yaml',
-    description: 'Workflow do GitHub Actions agendado para 11h07 BRT (cron 7 14 * * *) com inputs de POC via workflow_dispatch.',
-  },
-  {
-    relativePath: 'requirements.txt',
-    language: 'text',
-    description: 'Dependências enxutas de produção (requests e tzdata).',
-  },
-  {
-    relativePath: 'README.md',
-    language: 'markdown',
-    description: 'Guia rápido de execução local, POCs (VIP e Macro XE) e configuração de Secrets no GitHub Actions.',
-  },
-] as const;
 
 class UpstreamHttpError extends Error {
   statusCode: number | null;
@@ -211,42 +163,57 @@ async function scanSingleTheater(
 
     const matchedSessions = [];
     let stage2CallsCount = 0;
+    let firstStage2Error: UpstreamHttpError | null = null;
+    const failedDates: string[] = [];
 
     for (const dateEntry of triage.flaggedDates) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateEntry.date)) continue;
       stage2CallsCount += 1;
 
-      let dayPayload: IngressoGroupByDayPayload;
-      if (isFixture) {
-        dayPayload = getFixtureDayPayload(
-          theater,
-          dateEntry.date,
-          config.partnership,
-          windowDates,
-          config.sourceMode
-        );
-      } else {
-        await sleep(POLITENESS_PAUSE_MS);
-        const detailUrl = `${INGRESSO_BASE_URL}/sessions/city/${theater.cityId}/theater/${theater.theaterId}/partnership/${config.partnership}/groupBy/sessionType?date=${encodeURIComponent(dateEntry.date)}`;
-        const rawDetail = await fetchIngressoJson<unknown>(detailUrl);
-        if (Array.isArray(rawDetail)) {
-          dayPayload = (rawDetail[0] as IngressoGroupByDayPayload) ?? {
-            date: dateEntry.date,
-            movies: [],
-          };
-        } else if (rawDetail && typeof rawDetail === 'object') {
-          dayPayload = rawDetail as IngressoGroupByDayPayload;
+      try {
+        let dayPayload: IngressoGroupByDayPayload;
+        if (isFixture) {
+          dayPayload = getFixtureDayPayload(
+            theater,
+            dateEntry.date,
+            config.partnership,
+            windowDates,
+            config.sourceMode
+          );
         } else {
-          dayPayload = { date: dateEntry.date, movies: [] };
+          await sleep(POLITENESS_PAUSE_MS);
+          const detailUrl = `${INGRESSO_BASE_URL}/sessions/city/${theater.cityId}/theater/${theater.theaterId}/partnership/${config.partnership}/groupBy/sessionType?date=${encodeURIComponent(dateEntry.date)}`;
+          const rawDetail = await fetchIngressoJson<unknown>(detailUrl);
+          if (Array.isArray(rawDetail)) {
+            dayPayload = (rawDetail[0] as IngressoGroupByDayPayload) ?? {
+              date: dateEntry.date,
+              movies: [],
+            };
+          } else if (rawDetail && typeof rawDetail === 'object') {
+            dayPayload = rawDetail as IngressoGroupByDayPayload;
+          } else {
+            dayPayload = { date: dateEntry.date, movies: [] };
+          }
+        }
+
+        const dayMatches = extractMatchingSessions(theater, dayPayload, {
+          normalizedTerms: config.filterTerms,
+          flagUnknownTypes: config.flagUnknownTypes,
+          deepScanTitles: config.deepScanTitles,
+        });
+        matchedSessions.push(...dayMatches);
+      } catch (stage2Err: unknown) {
+        failedDates.push(dateEntry.date);
+        if (!firstStage2Error) {
+          firstStage2Error =
+            stage2Err instanceof UpstreamHttpError
+              ? stage2Err
+              : new UpstreamHttpError(
+                  stage2Err instanceof Error ? stage2Err.message : 'Erro na Etapa 2',
+                  null
+                );
         }
       }
-
-      const dayMatches = extractMatchingSessions(theater, dayPayload, {
-        normalizedTerms: config.filterTerms,
-        flagUnknownTypes: config.flagUnknownTypes,
-        deepScanTitles: config.deepScanTitles,
-      });
-      matchedSessions.push(...dayMatches);
     }
 
     matchedSessions.sort((a, b) => {
@@ -256,10 +223,12 @@ async function scanSingleTheater(
 
     return {
       theater,
-      status: 'ok',
-      httpStatus: 200,
-      errorMessage: null,
-      isWafBlocked: false,
+      status: firstStage2Error ? 'error' : 'ok',
+      httpStatus: firstStage2Error ? firstStage2Error.statusCode : 200,
+      errorMessage: firstStage2Error
+        ? `Falha parcial na Etapa 2 (${failedDates.join(', ')}): ${firstStage2Error.message}`
+        : null,
+      isWafBlocked: firstStage2Error ? firstStage2Error.isWafBlocked : false,
       datesCheckedCount: triage.datesInWindow.length,
       flaggedDatesCount: triage.flaggedDates.length,
       stage2CallsCount,

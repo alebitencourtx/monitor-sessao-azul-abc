@@ -2,8 +2,8 @@ name: Monitor de Sessões Azuis (ABC Paulista)
 
 on:
   schedule:
-    # 11h07 no horário de Brasília (UTC-3 = 14h07 UTC) para reduzir fila do GitHub
-    - cron: "7 14 * * *"
+    # A cada 6h em Brasília: 05h07, 11h07, 17h07 e 23h07 BRT (08:07, 14:07, 20:07, 02:07 UTC)
+    - cron: "7 2,8,14,20 * * *"
   workflow_dispatch:
     inputs:
       filter_terms:
@@ -26,6 +26,10 @@ on:
         description: "Inspecionar títulos de filmes mesmo em salas Normal (true/false)"
         required: false
         default: "false"
+      notify_always:
+        description: "Enviar e-mail mesmo quando 0 sessões (true/false)"
+        required: false
+        default: "true"
 
 jobs:
   monitor:
@@ -52,7 +56,7 @@ jobs:
           FILTER_TERMS: ${{ github.event.inputs.filter_terms || 'azul,inclusiv,adaptad,tea,autis,sensorial' }}
           DAYS_AHEAD: ${{ github.event.inputs.days_ahead || '10' }}
           PARTNERSHIP: ${{ github.event.inputs.partnership || 'home' }}
-          NOTIFY_ALWAYS: "true"
+          NOTIFY_ALWAYS: ${{ github.event.inputs.notify_always || vars.NOTIFY_ALWAYS || 'true' }}
           FLAG_UNKNOWN_TYPES: ${{ github.event.inputs.flag_unknown_types || 'true' }}
           DEEP_SCAN_TITLES: ${{ github.event.inputs.deep_scan_titles || 'false' }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}

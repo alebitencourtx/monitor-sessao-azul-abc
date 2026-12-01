@@ -9,6 +9,7 @@ import {
   LiveScheduleSnapshot,
   TheaterLiveSnapshot,
 } from '../src/lib/monitorEngine';
+import { PYTHON_FILE_MANIFEST } from '../src/lib/pythonManifest';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,55 +26,6 @@ const BROWSER_HEADERS: Record<string, string> = {
   Origin: 'https://www.ingresso.com',
   Referer: 'https://www.ingresso.com/',
 };
-
-const PYTHON_FILE_MANIFEST = [
-  {
-    relativePath: 'src/config.py',
-    language: 'python',
-    description:
-      'Catálogo confirmado dos 7 cinemas (Santo André e SBC), termos padrão e leitura de variáveis de ambiente.',
-  },
-  {
-    relativePath: 'src/ingresso_api.py',
-    language: 'python',
-    description:
-      'Cliente HTTP com requests.Session, User-Agent de navegador, retry exponencial e pausa entre chamadas.',
-  },
-  {
-    relativePath: 'src/main.py',
-    language: 'python',
-    description:
-      'Orquestrador em 2 etapas, janela America/Sao_Paulo, isolamento de falhas por unidade e formatação de relatório.',
-  },
-  {
-    relativePath: 'src/notifier.py',
-    language: 'python',
-    description: 'Envio de relatório diário via e-mail SMTP com STARTTLS.',
-  },
-  {
-    relativePath: 'tests/test_filter.py',
-    language: 'python',
-    description:
-      'Testes unitários validando normalização, fuso horário BRT, filtro VIP e payloads reais da seção 5.',
-  },
-  {
-    relativePath: '.github/workflows/monitor.yml',
-    language: 'yaml',
-    description:
-      'Workflow do GitHub Actions agendado para 11h07 BRT (cron 7 14 * * *) com inputs de POC via workflow_dispatch.',
-  },
-  {
-    relativePath: 'requirements.txt',
-    language: 'text',
-    description: 'Dependências enxutas de produção (requests e tzdata).',
-  },
-  {
-    relativePath: 'README.md',
-    language: 'markdown',
-    description:
-      'Guia rápido de execução local, POCs (VIP e Macro XE) e configuração de Secrets SMTP no GitHub Actions.',
-  },
-] as const;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -128,14 +80,24 @@ function compactDayPayload(raw: IngressoGroupByDayPayload): IngressoGroupByDayPa
       title: movie.title,
       sessionTypes: (movie.sessionTypes || []).map((group) => ({
         type: group.type,
-        sessions: (group.sessions || []).map((s) => ({
-          id: s.id,
-          price: s.price,
-          room: s.room,
-          type: s.type,
-          time: s.time,
-          siteURL: s.siteURL,
-        })),
+        sessions: (group.sessions || []).map((s) => {
+          const mergedTypes = Array.from(
+            new Set([
+              ...(Array.isArray(s.type) ? s.type : []),
+              ...(Array.isArray(s.types)
+                ? s.types.map((t) => t.name || '').filter(Boolean)
+                : []),
+            ])
+          );
+          return {
+            id: s.id,
+            price: s.price,
+            room: s.room,
+            type: mergedTypes,
+            time: s.time,
+            siteURL: s.siteURL,
+          };
+        }),
       })),
     })),
   };
@@ -188,7 +150,12 @@ async function captureTheaterFullSchedule(
     await sleep(180);
     const detailUrl = `${INGRESSO_BASE_URL}/sessions/city/${theater.cityId}/theater/${theater.theaterId}/partnership/${partnership}/groupBy/sessionType?date=${encodeURIComponent(entry.date)}`;
     const detailResp = await fetchJson<unknown>(detailUrl);
-    if (detailResp.status !== 200) continue;
+    if (detailResp.status !== 200) {
+      console.warn(
+        `[WARN] Stage 2 failed for ${theater.name} (${entry.date}): HTTP ${detailResp.status} ${detailResp.error || ''}`
+      );
+      continue;
+    }
 
     const raw = detailResp.data;
     const dayPayload: IngressoGroupByDayPayload = Array.isArray(raw)

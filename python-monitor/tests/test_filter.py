@@ -124,7 +124,18 @@ class TestMonitorFilter(unittest.TestCase):
     def test_unknown_session_type_detection(self) -> None:
         self.assertFalse(is_unknown_session_type("XPLUS"))
         self.assertFalse(is_unknown_session_type("Macro XE"))
+        self.assertFalse(is_unknown_session_type("Infinity Vision"))
         self.assertTrue(is_unknown_session_type("Sessão Azul"))
+
+    def test_sanitize_checkout_url(self) -> None:
+        from src.main import sanitize_checkout_url
+
+        self.assertEqual(sanitize_checkout_url("javascript:alert(1)"), "")
+        self.assertEqual(sanitize_checkout_url("data:text/html,hi"), "")
+        self.assertEqual(
+            sanitize_checkout_url("https://checkout.ingresso.com/?sessionId=1&partnership=home"),
+            "https://checkout.ingresso.com/?sessionId=1&partnership=home",
+        )
 
 
 if __name__ == "__main__":

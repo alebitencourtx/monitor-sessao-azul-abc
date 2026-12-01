@@ -18,6 +18,7 @@ import {
   runScanFromLiveSnapshot,
   ScanConfig,
   ScanReport,
+  sortMatchedSessionsChronologically,
   summarizeDistinctSessionTypes,
   TheaterScanResult,
   triageTheaterDates,
@@ -50,6 +51,9 @@ export default function App() {
   const [report, setReport] = useState<ScanReport | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const [isStaticSnapshot, setIsStaticSnapshot] = useState<boolean>(
+    typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')
+  );
   const abortRef = useRef<AbortController | null>(null);
   const staticHostRef = useRef<boolean>(
     typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')
@@ -101,6 +105,7 @@ export default function App() {
           }
 
           staticHostRef.current = true;
+          setIsStaticSnapshot(true);
         }
 
         // Static GitHub Pages mode: dynamically filter over real cached Ingresso.com schedule or validated fixtures
@@ -118,6 +123,7 @@ export default function App() {
           let snapshot = liveSnapshotCacheRef.current;
           if (!snapshot) {
             const snapRes = await fetch('./data/live-schedule.json', {
+              cache: 'no-cache',
               signal: controller.signal,
             });
             if (!snapRes.ok) {
@@ -126,7 +132,8 @@ export default function App() {
             snapshot = (await snapRes.json()) as LiveScheduleSnapshot;
             liveSnapshotCacheRef.current = snapshot;
           }
-          setReport(runScanFromLiveSnapshot(snapshot, THEATERS, config));
+          setIsStaticSnapshot(true);
+          setReport(runScanFromLiveSnapshot(snapshot, THEATERS, config, new Date()));
           return;
         }
 
@@ -161,15 +168,23 @@ export default function App() {
             flagUnknownTypes: config.flagUnknownTypes,
             deepScanTitles: config.deepScanTitles,
           });
-          const matchedSessions = triage.flaggedDates.flatMap((entry) =>
-            extractMatchingSessions(
-              theater,
-              getFixtureDayPayload(theater, entry.date, config.partnership, dates, config.sourceMode),
-              {
-                normalizedTerms: config.filterTerms,
-                flagUnknownTypes: config.flagUnknownTypes,
-                deepScanTitles: config.deepScanTitles,
-              }
+          const matchedSessions = sortMatchedSessionsChronologically(
+            triage.flaggedDates.flatMap((entry) =>
+              extractMatchingSessions(
+                theater,
+                getFixtureDayPayload(
+                  theater,
+                  entry.date,
+                  config.partnership,
+                  dates,
+                  config.sourceMode
+                ),
+                {
+                  normalizedTerms: config.filterTerms,
+                  flagUnknownTypes: config.flagUnknownTypes,
+                  deepScanTitles: config.deepScanTitles,
+                }
+              )
             )
           );
           return {
@@ -301,7 +316,9 @@ export default function App() {
             type="button"
             disabled={isLoading}
             onClick={() => {
-              setActiveSection('monitor');
+              if (activeSection === 'python') {
+                setActiveSection('monitor');
+              }
               void runScan();
             }}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
@@ -318,6 +335,7 @@ export default function App() {
               onChangeForm={setForm}
               onRunScan={(override) => void runScan(override)}
               isLoading={isLoading}
+              isStaticSnapshot={isStaticSnapshot}
               report={report}
               requestError={requestError}
               onOpenReportTab={() => setActiveSection('report')}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, Filter, Plus, Search } from 'lucide-react';
 import {
   formatIsoDateBr,
+  normalizeText,
   ScanReport,
   summarizeDistinctSessionTypes,
 } from '../lib/monitorEngine';
@@ -28,8 +29,10 @@ export function SessionTypesView({ report, onApplyFilterTerms }: SessionTypesVie
     [distinctTypes]
   );
 
+  const cityTotal = cityFilter === '45' ? 3 : cityFilter === '43' ? 4 : 7;
+
   const filteredTypes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeText(searchQuery);
     return distinctTypes.filter((item) => {
       if (kindFilter === 'unknown' && !item.isUnknown) return false;
       if (kindFilter === 'standard' && item.isUnknown) return false;
@@ -41,12 +44,12 @@ export function SessionTypesView({ report, onApplyFilterTerms }: SessionTypesVie
       }
       if (!q) return true;
       return (
-        item.label.toLowerCase().includes(q) ||
+        normalizeText(item.label).includes(q) ||
         item.normalized.includes(q) ||
         item.theaters.some(
           (t) =>
-            t.name.toLowerCase().includes(q) ||
-            t.city.toLowerCase().includes(q)
+            normalizeText(t.name).includes(q) ||
+            normalizeText(t.city).includes(q)
         )
       );
     });
@@ -104,14 +107,23 @@ export function SessionTypesView({ report, onApplyFilterTerms }: SessionTypesVie
 
           <div className="flex flex-wrap items-center gap-2">
             {selectedTerms.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onApplyFilterTerms(selectedTerms.join(','))}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Filter className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Aplicar selecionados ({selectedTerms.length})</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onApplyFilterTerms(selectedTerms.join(','))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Filter className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Aplicar selecionados ({selectedTerms.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTerms([])}
+                  className="px-2.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline whitespace-nowrap shrink-0"
+                >
+                  Limpar
+                </button>
+              </>
             )}
 
             <button
@@ -258,7 +270,7 @@ export function SessionTypesView({ report, onApplyFilterTerms }: SessionTypesVie
                         {item.normalized}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                        {visibleTheaters.length} / 7
+                        {visibleTheaters.length} / {cityTotal}
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-600 min-w-[240px]">
                         {visibleTheaters.map((t) => t.name).join(' · ')}

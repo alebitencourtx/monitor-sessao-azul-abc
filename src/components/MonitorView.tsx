@@ -4,7 +4,9 @@ import { Partnership, SCAN_PRESETS } from '../lib/catalog';
 import {
   formatCurrencyBrl,
   formatIsoDateBr,
+  normalizeText,
   ScanReport,
+  sortMatchedSessionsChronologically,
   SourceMode,
 } from '../lib/monitorEngine';
 
@@ -24,6 +26,7 @@ interface MonitorViewProps {
   onChangeForm: (next: ScanFormState) => void;
   onRunScan: (override?: Partial<ScanFormState>) => void;
   isLoading: boolean;
+  isStaticSnapshot?: boolean;
   report: ScanReport | null;
   requestError: string | null;
   onOpenReportTab: () => void;
@@ -41,6 +44,7 @@ export function MonitorView({
   onChangeForm,
   onRunScan,
   isLoading,
+  isStaticSnapshot = false,
   report,
   requestError,
   onOpenReportTab,
@@ -50,22 +54,24 @@ export function MonitorView({
 
   const allMatches = useMemo(() => {
     if (!report) return [];
-    return report.theaters.flatMap((t) => t.matchedSessions);
+    return sortMatchedSessionsChronologically(
+      report.theaters.flatMap((t) => t.matchedSessions)
+    );
   }, [report]);
 
   const filteredMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeText(searchQuery);
     return allMatches.filter((item) => {
       if (cityFilter !== 'all' && String(item.cityId) !== cityFilter) {
         return false;
       }
       if (!q) return true;
       return (
-        item.movieTitle.toLowerCase().includes(q) ||
-        item.theaterName.toLowerCase().includes(q) ||
-        item.city.toLowerCase().includes(q) ||
-        item.room.toLowerCase().includes(q) ||
-        item.sessionTypes.some((s) => s.toLowerCase().includes(q))
+        normalizeText(item.movieTitle).includes(q) ||
+        normalizeText(item.theaterName).includes(q) ||
+        normalizeText(item.city).includes(q) ||
+        normalizeText(item.room).includes(q) ||
+        item.sessionTypes.some((s) => normalizeText(s).includes(q))
       );
     });
   }, [allMatches, cityFilter, searchQuery]);
@@ -182,9 +188,11 @@ export function MonitorView({
               <select
                 id="days-ahead-select"
                 value={form.daysAhead}
-                onChange={(e) =>
-                  onChangeForm({ ...form, daysAhead: Number(e.target.value) })
-                }
+                onChange={(e) => {
+                  const next: ScanFormState = { ...form, daysAhead: Number(e.target.value) };
+                  onChangeForm(next);
+                  onRunScan(next);
+                }}
                 className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15"
               >
                 <option value={0}>Hoje (D+0)</option>
@@ -205,12 +213,14 @@ export function MonitorView({
               <select
                 id="partnership-select"
                 value={form.partnership}
-                onChange={(e) =>
-                  onChangeForm({
+                onChange={(e) => {
+                  const next: ScanFormState = {
                     ...form,
                     partnership: e.target.value as Partnership,
-                  })
-                }
+                  };
+                  onChangeForm(next);
+                  onRunScan(next);
+                }}
                 className="w-full h-10 px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15"
               >
                 <option value="home">home (siteURL limpa)</option>
@@ -225,9 +235,15 @@ export function MonitorView({
                 <input
                   type="checkbox"
                   checked={form.flagUnknownTypes}
-                  onChange={(e) =>
-                    onChangeForm({ ...form, flagUnknownTypes: e.target.checked })
-                  }
+                  onChange={(e) => {
+                    const next: ScanFormState = {
+                      ...form,
+                      presetId: 'custom',
+                      flagUnknownTypes: e.target.checked,
+                    };
+                    onChangeForm(next);
+                    onRunScan(next);
+                  }}
                   className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
                 />
                 <span>Sinalizar tipos incomuns</span>
@@ -237,9 +253,15 @@ export function MonitorView({
                 <input
                   type="checkbox"
                   checked={form.deepScanTitles}
-                  onChange={(e) =>
-                    onChangeForm({ ...form, deepScanTitles: e.target.checked })
-                  }
+                  onChange={(e) => {
+                    const next: ScanFormState = {
+                      ...form,
+                      presetId: 'custom',
+                      deepScanTitles: e.target.checked,
+                    };
+                    onChangeForm(next);
+                    onRunScan(next);
+                  }}
                   className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
                 />
                 <span>Varredura profunda em títulos</span>
@@ -306,7 +328,9 @@ export function MonitorView({
           <p className="text-xs text-slate-500">
             {report
               ? report.config.sourceMode === 'live'
-                ? 'API Ingresso.com ao vivo'
+                ? isStaticSnapshot
+                  ? 'Snapshot ao vivo (atualizado a cada 6h)'
+                  : 'API Ingresso.com ao vivo'
                 : 'Modo de simulação validado'
               : 'Aguardando execução'}
           </p>
@@ -455,7 +479,11 @@ export function MonitorView({
             <div className="px-5 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <h2 className="text-base font-semibold text-slate-900">
-                  Sessões compatíveis ({filteredMatches.length})
+                  Sessões compatíveis (
+                  {filteredMatches.length === allMatches.length
+                    ? filteredMatches.length
+                    : `${filteredMatches.length} de ${allMatches.length}`}
+                  )
                 </h2>
                 <p className="text-xs text-slate-500">
                   Filtro aplicado: <span className="font-mono text-slate-700">{report.config.filterTerms.join(', ')}</span> · Partnership:{' '}

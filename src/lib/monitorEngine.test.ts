@@ -13,6 +13,7 @@ import {
   parseFilterTerms,
   runScanFromLiveSnapshot,
   sanitizeCheckoutUrl,
+  sortMatchedSessionsChronologically,
   summarizeDistinctSessionTypes,
   TheaterLiveSnapshot,
   triageTheaterDates,
@@ -53,6 +54,7 @@ test('isUnknownSessionType distinguishes standard formats from unusual formats',
   assert.equal(isUnknownSessionType('XPLUS'), false);
   assert.equal(isUnknownSessionType('Macro XE'), false);
   assert.equal(isUnknownSessionType('Cinematerna'), false);
+  assert.equal(isUnknownSessionType('Infinity Vision'), false);
   assert.equal(isUnknownSessionType('Sessão Azul'), true);
   assert.equal(isUnknownSessionType('Cine Sensorial'), true);
 });
@@ -307,4 +309,112 @@ test('summarizeDistinctSessionTypes deduplicates types across theaters and prior
   // Deduplicated "Normal" / "normal" counts both theaters
   const normal = summary.find((s) => s.normalized === 'normal');
   assert.equal(normal?.theaterCount, 2);
+});
+
+test('sortMatchedSessionsChronologically orders sessions across theaters by date, time, then theaterName', () => {
+  const sorted = sortMatchedSessionsChronologically([
+    {
+      sessionId: 'b',
+      date: '2026-12-05',
+      dateFormatted: '05/12',
+      dayOfWeek: 'sábado',
+      time: '11:00',
+      movieTitle: 'Filme B',
+      theaterName: 'Cinemark Atrium',
+      theaterId: 1173,
+      city: 'Santo André (SP)',
+      cityId: 45,
+      chain: 'Cinemark',
+      sessionTypes: ['Sessão Azul'],
+      room: 'Sala 1',
+      price: 20,
+      siteURL: null,
+      matchedTerms: ['azul'],
+      unknownTypes: [],
+      matchSource: 'sessionType',
+    },
+    {
+      sessionId: 'a',
+      date: '2026-12-02',
+      dateFormatted: '02/12',
+      dayOfWeek: 'quarta-feira',
+      time: '14:00',
+      movieTitle: 'Filme A',
+      theaterName: 'UCI Metrópole',
+      theaterId: 1581,
+      city: 'São Bernardo do Campo (SP)',
+      cityId: 43,
+      chain: 'UCI',
+      sessionTypes: ['Sessão Azul'],
+      room: 'Sala 2',
+      price: 22,
+      siteURL: null,
+      matchedTerms: ['azul'],
+      unknownTypes: [],
+      matchSource: 'sessionType',
+    },
+  ]);
+
+  assert.deepEqual(
+    sorted.map((s) => s.sessionId),
+    ['a', 'b']
+  );
+});
+
+test('runScanFromLiveSnapshot clamps windowStart to today BRT when snapshot crosses midnight', () => {
+  const snapshot: LiveScheduleSnapshot = {
+    capturedAtIso: '2026-12-01T02:00:00Z',
+    capturedAtBrt: '30/11/2026, 23:00:00 BRT',
+    windowStart: '2026-11-30',
+    windowEnd: '2026-12-14',
+    theaters: THEATERS.map((t): TheaterLiveSnapshot =>
+      t.theaterId === 1581
+        ? {
+            theaterId: t.theaterId,
+            status: 'ok',
+            httpStatus: 200,
+            errorMessage: null,
+            isWafBlocked: false,
+            latencyMs: 85,
+            dates: [
+              { ...SPEC_UCI_DATES_SAMPLE, date: '2026-11-30', dateFormatted: '30/11' },
+              SPEC_UCI_DATES_SAMPLE,
+            ],
+            daysByDate: {
+              '2026-11-30': { ...SPEC_UCI_GROUPBY_SAMPLE, date: '2026-11-30', dateFormatted: '30/11' },
+              '2026-12-01': SPEC_UCI_GROUPBY_SAMPLE,
+            },
+          }
+        : {
+            theaterId: t.theaterId,
+            status: 'ok',
+            httpStatus: 200,
+            errorMessage: null,
+            isWafBlocked: false,
+            latencyMs: 50,
+            dates: [],
+            daysByDate: {},
+          }
+    ),
+  };
+
+  // Reference date is 2026-12-01 12:00 BRT (15:00Z) -> yesterday (2026-11-30) should be excluded
+  const report = runScanFromLiveSnapshot(
+    snapshot,
+    THEATERS,
+    {
+      filterTerms: parseFilterTerms('vip'),
+      daysAhead: 14,
+      partnership: 'home',
+      flagUnknownTypes: false,
+      deepScanTitles: false,
+      notifyAlways: true,
+      sourceMode: 'live',
+    },
+    new Date('2026-12-01T15:00:00Z')
+  );
+
+  assert.equal(report.windowStart, '2026-12-01');
+  assert.equal(report.windowEnd, '2026-12-14');
+  assert.equal(report.totalMatchedSessions, 1);
 });

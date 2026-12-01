@@ -418,6 +418,16 @@ export function formatCurrencyBrl(price: number | null): string {
   }).format(price);
 }
 
+export function sortMatchedSessionsChronologically(
+  sessions: readonly MatchedSession[]
+): MatchedSession[] {
+  return [...sessions].sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    if (a.time !== b.time) return a.time.localeCompare(b.time);
+    return a.theaterName.localeCompare(b.theaterName, 'pt-BR');
+  });
+}
+
 export function formatEmailReport(
   meta: {
     executedAtBrt: string;
@@ -427,7 +437,9 @@ export function formatEmailReport(
   },
   theaters: readonly TheaterScanResult[]
 ): { emailSubject: string; emailBody: string } {
-  const allMatches = theaters.flatMap((t) => t.matchedSessions);
+  const allMatches = sortMatchedSessionsChronologically(
+    theaters.flatMap((t) => t.matchedSessions)
+  );
   const failedTheaters = theaters.filter((t) => t.status === 'error');
   const okTheaters = theaters.filter((t) => t.status === 'ok');
 
@@ -539,12 +551,23 @@ function applyPartnershipToUrl(rawUrl: string | undefined, partnership: Partners
 export function runScanFromLiveSnapshot(
   snapshot: LiveScheduleSnapshot,
   theatersCatalog: readonly TheaterConfig[],
-  config: ScanConfig
+  config: ScanConfig,
+  referenceDate?: Date
 ): ScanReport {
-  // Compute end date within snapshot's window using requested daysAhead
-  const [y, m, d] = snapshot.windowStart.split('-').map(Number);
+  // Use today in America/Sao_Paulo when referenceDate falls inside the cached window so past days aren't shown after midnight
+  let windowStart = snapshot.windowStart;
+  if (referenceDate) {
+    const todayBrt = getSaoPauloDateWindow(0, referenceDate).startDate;
+    if (todayBrt > snapshot.windowStart && todayBrt <= snapshot.windowEnd) {
+      windowStart = todayBrt;
+    }
+  }
+
+  // Compute end date within snapshot's cached window using requested daysAhead
+  const [y, m, d] = windowStart.split('-').map(Number);
   const endDt = new Date(Date.UTC(y, m - 1, d + clampDaysAhead(config.daysAhead)));
-  const windowEnd = `${endDt.getUTCFullYear()}-${String(endDt.getUTCMonth() + 1).padStart(2, '0')}-${String(endDt.getUTCDate()).padStart(2, '0')}`;
+  const requestedEnd = `${endDt.getUTCFullYear()}-${String(endDt.getUTCMonth() + 1).padStart(2, '0')}-${String(endDt.getUTCDate()).padStart(2, '0')}`;
+  const windowEnd = requestedEnd > snapshot.windowEnd ? snapshot.windowEnd : requestedEnd;
 
   const snapByTheater = new Map(snapshot.theaters.map((t) => [t.theaterId, t]));
 
@@ -568,7 +591,7 @@ export function runScanFromLiveSnapshot(
     }
 
     const triage = triageTheaterDates(entry.dates, {
-      startDate: snapshot.windowStart,
+      startDate: windowStart,
       endDate: windowEnd,
       normalizedTerms: config.filterTerms,
       flagUnknownTypes: config.flagUnknownTypes,
@@ -614,7 +637,7 @@ export function runScanFromLiveSnapshot(
   const formatted = formatEmailReport(
     {
       executedAtBrt: snapshot.capturedAtBrt,
-      windowStart: snapshot.windowStart,
+      windowStart,
       windowEnd,
       config,
     },
@@ -624,7 +647,7 @@ export function runScanFromLiveSnapshot(
   return {
     executedAtIso: snapshot.capturedAtIso,
     executedAtBrt: snapshot.capturedAtBrt,
-    windowStart: snapshot.windowStart,
+    windowStart,
     windowEnd,
     config,
     theaters,

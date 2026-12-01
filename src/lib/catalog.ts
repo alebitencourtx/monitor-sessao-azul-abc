@@ -73,9 +73,11 @@ export const DEFAULT_FILTER_TERMS = [
 
 export const STANDARD_SESSION_TYPES = [
   'normal',
+  '2d',
   'dublado',
   'legendado',
   'nacional',
+  'original',
   '3d',
   'xd',
   'xplus',
@@ -87,7 +89,11 @@ export const STANDARD_SESSION_TYPES = [
   '4dx',
   'laser',
   'atmos',
+  'dolby atmos',
   'prime',
+  'bradesco prime',
+  'screenx',
+  'infinity vision',
 ] as const;
 
 export interface ScanPreset {

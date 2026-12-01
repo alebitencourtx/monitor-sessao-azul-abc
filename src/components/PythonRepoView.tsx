@@ -79,7 +79,7 @@ export function PythonRepoView() {
       '',
       'mkdir -p monitor-sessao-azul/src monitor-sessao-azul/tests monitor-sessao-azul/.github/workflows',
       'cd monitor-sessao-azul',
-      'touch src/__init__.py',
+      'touch src/__init__.py tests/__init__.py',
       '',
     ];
 
@@ -112,8 +112,9 @@ export function PythonRepoView() {
             </h1>
             <p className="text-xs text-slate-600">
               Implementação completa pronta para deploy em repositório GitHub (cron{' '}
-              <code className="font-mono text-slate-800">7 14 * * *</code> · 11h07 BRT +{' '}
-              <code className="font-mono text-slate-800">workflow_dispatch</code> para POCs).
+              <code className="font-mono text-slate-800">7 2,8,14,20 * * *</code> · a cada 6h em
+              Brasília + <code className="font-mono text-slate-800">workflow_dispatch</code> para
+              POCs).
             </p>
           </div>
 
